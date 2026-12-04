@@ -377,18 +377,25 @@ function speechText(e) {
   const name = e.name.replace('♀', ' female').replace('♂', ' male');
   return [name + '.', e.genus ? `The ${e.genus}.` : '', f ? f.text : ''].join(' ').trim();
 }
-function speak() {
+const voiceOpts = (immediate) => ({
+  name: settings.voice, rate: settings.rate, pitch: settings.pitch, immediate,
+  onstart: () => setTalking(true), onend: () => setTalking(false), onword: blip,
+  onfail: (why) => {
+    setTalking(false);
+    // Auto-speak failures stay quiet until speech has worked once; taps always explain.
+    if (immediate || voice.everStarted) toast(`VOICE FAILED: ${why.toUpperCase()}`);
+  },
+});
+/** immediate: true when called directly from a tap (iOS needs speak() inside the gesture). */
+function speak(immediate = false) {
   const e = state.entry;
   if (!e) return;
   if (!voice.supported) { toast('VOICE NOT SUPPORTED'); return; }
-  voice.speak(speechText(e), {
-    name: settings.voice, rate: settings.rate, pitch: settings.pitch,
-    onstart: () => setTalking(true), onend: () => setTalking(false), onword: blip,
-  });
+  voice.speak(speechText(e), voiceOpts(immediate));
 }
 function toggleSpeak() {
   if (voice.speaking) { voice.stop(); setTalking(false); sfx.click(); }
-  else if (state.entry) { sfx.click(); speak(); }
+  else if (state.entry) { sfx.click(); speak(true); }
   else sfx.error();
 }
 
@@ -657,8 +664,9 @@ const actions = {
   },
   'test-voice'() {
     voice.speak('Pokédex voice check. All systems operational.', {
-      name: settings.voice, rate: settings.rate, pitch: settings.pitch,
-      onstart: () => setTalking(true), onend: () => setTalking(false), onword: blip,
+      ...voiceOpts(true),
+      onend: () => { setTalking(false); renderSettings(); },
+      onfail: (why) => { setTalking(false); toast(`VOICE FAILED: ${why.toUpperCase()}`); renderSettings(); },
     });
   },
   async 'clear-cache'() {
@@ -675,7 +683,7 @@ function stepFlavor(dir) {
   state.flavorIdx = (state.flavorIdx + dir + e.flavors.length) % e.flavors.length;
   const wasSpeaking = voice.speaking;
   showFlavor();
-  if (wasSpeaking) speak();
+  if (wasSpeaking) speak(true);
 }
 
 document.addEventListener('click', (e) => {

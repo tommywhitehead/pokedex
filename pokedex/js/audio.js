@@ -73,6 +73,9 @@ export const voice = {
   supported: 'speechSynthesis' in window,
   voices: [],
   current: null,
+  queued: false,
+  primed: false,
+  everStarted: false,
   lastError: '',
 
   init(onChange) {
@@ -100,20 +103,30 @@ export const voice = {
     return usable.find((v) => v.default) || usable.find((v) => /en[-_]US/i.test(v.lang)) || usable[0] || null;
   },
 
-  /** Call inside the first user gesture (iOS) so later, async speech is allowed. */
+  /** Call inside user gestures (iOS): primes speech and the media audio session. */
   unlock() {
     if (!this.supported) return;
     usePlaybackSession();
-    const u = new SpeechSynthesisUtterance('Pokédex');
-    u.volume = 0;
-    speechSynthesis.speak(u);
+    playSilence();
+    if (!this.primed) {
+      const u = new SpeechSynthesisUtterance('Pokédex');
+      u.volume = 0;
+      speechSynthesis.speak(u);
+      this.primed = true;
+    }
   },
 
-  speak(text, { name, rate = 1, pitch = 1, onstart, onend, onword } = {}) {
+  /**
+   * Speak text. Pass immediate: true when called straight from a tap so iOS sees the
+   * speak() inside the gesture; otherwise a short delay after cancel() avoids Safari
+   * dropping the utterance.
+   */
+  speak(text, { name, rate = 1, pitch = 1, immediate = false, onstart, onend, onword, onfail } = {}) {
     if (!this.supported) return false;
     const synth = speechSynthesis;
     const busy = synth.speaking || synth.pending;
     if (busy) synth.cancel();
+    if (immediate) playSilence();
 
     const make = (withVoice) => {
       const u = new SpeechSynthesisUtterance(text);
@@ -123,40 +136,49 @@ export const voice = {
       return u;
     };
 
+    const finish = (u) => { if (this.current === u) { this.current = null; this.queued = false; onend?.(); } };
+    const fail = (u, why) => {
+      if (this.current !== u) return;
+      this.lastError = why;
+      synth.cancel();
+      finish(u);
+      onfail?.(why);
+    };
+
     const run = (u, isRetry) => {
       this.current = u;
+      this.queued = false;
       let started = false;
-      const done = () => { if (this.current === u) { this.current = null; onend?.(); } };
-      u.onstart = () => { started = true; if (this.current === u) onstart?.(); };
-      u.onend = done;
+      u.onstart = () => { started = true; this.everStarted = true; if (this.current === u) onstart?.(); };
+      u.onend = () => finish(u);
       u.onerror = (e) => {
-        this.lastError = e.error || 'error';
-        if (!started && !isRetry && this.current === u && e.error !== 'interrupted' && e.error !== 'canceled') {
-          run(make(false), true); // voice unusable here: fall back to the system default
-        } else done();
+        const err = e.error || 'error';
+        if (err === 'interrupted' || err === 'canceled') return finish(u);
+        this.lastError = err;
+        if (!started && !isRetry && this.current === u) run(make(false), true); // try the default voice
+        else fail(u, err);
       };
       u.onboundary = (e) => { if (this.current === u && e.name !== 'sentence') onword?.(); };
-      synth.resume?.();
       synth.speak(u);
-      // Some unusable voices never start and never error: retry with the default voice.
-      if (!isRetry) {
-        setTimeout(() => {
-          if (!started && this.current === u && !synth.speaking) {
-            this.lastError = 'voice did not start';
-            const r = make(false);
-            this.current = r;
-            synth.cancel();
-            setTimeout(() => { if (this.current === r) run(r, true); }, 150);
-          }
-        }, 1800);
-      }
+      // Watchdog: some voices (and blocked speech) never start and never report an error.
+      setTimeout(() => {
+        if (started || this.current !== u || synth.speaking) return;
+        if (isRetry) { fail(u, 'speech did not start'); return; }
+        this.lastError = 'voice did not start';
+        const r = make(false);
+        this.current = r;
+        this.queued = true;
+        synth.cancel();
+        setTimeout(() => { if (this.current === r) run(r, true); }, 150);
+      }, 2000);
     };
 
     const u = make(true);
     this.current = u;
-    // Speaking immediately after cancel() can be dropped on Safari, so wait a beat.
-    if (busy) setTimeout(() => { if (this.current === u) run(u, false); }, 150);
-    else run(u, false);
+    if (busy && !immediate) {
+      this.queued = true;
+      setTimeout(() => { if (this.current === u) run(u, false); }, 150);
+    } else run(u, false);
     onstart?.();
     return true;
   },
@@ -164,10 +186,37 @@ export const voice = {
   stop() {
     if (!this.supported) return;
     this.current = null;
+    this.queued = false;
     speechSynthesis.cancel();
   },
 
-  get speaking() { return !!this.current; },
+  /** True only while speech is really queued or playing (never stuck after a silent failure). */
+  get speaking() {
+    return !!this.current && (this.queued || speechSynthesis.speaking || speechSynthesis.pending);
+  },
 };
+
+// A short silent clip played from a tap puts iOS into its media playback audio session,
+// which keeps speech audible when the iPad is in Silent mode.
+let silentUrl = '';
+function playSilence() {
+  try {
+    if (!silentUrl) {
+      const rate = 8000, n = 800; // 0.1 s of 8-bit mono silence
+      const b = new ArrayBuffer(44 + n);
+      const v = new DataView(b);
+      const str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+      str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
+      v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+      str(36, 'data'); v.setUint32(40, n, true);
+      for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+      silentUrl = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+    }
+    const a = new Audio(silentUrl);
+    a.setAttribute('playsinline', '');
+    a.play().catch(() => {});
+  } catch {}
+}
 
 export const canPlayOgg = !!document.createElement('audio').canPlayType('audio/ogg; codecs="vorbis"');
