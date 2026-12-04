@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Pokédex voice test</title>
+<style>
+  body { margin: 0; padding: 20px; font: 17px/1.4 -apple-system, system-ui, sans-serif; background: #111; color: #eee; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  p { margin: 0 0 14px; color: #aaa; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  button, select { font: inherit; padding: 16px 12px; border-radius: 10px; border: 0; background: #2b6fd8; color: #fff; text-align: left; touch-action: manipulation; }
+  button b { display: block; font-size: 15px; opacity: .75; font-weight: normal; }
+  button.alt { background: #444; }
+  button.on { outline: 3px solid #ffd84a; }
+  select { width: 100%; background: #222; margin-bottom: 14px; }
+  #info { background: #1c1c1c; border-radius: 10px; padding: 12px; margin-bottom: 14px; font: 14px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+  #log { background: #000; border-radius: 10px; padding: 12px; font: 14px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; min-height: 200px; color: #9dffb0; }
+  h2 { font-size: 16px; margin: 16px 0 8px; color: #ccc; }
+</style>
+</head>
+<body>
+<h1>Voice test</h1>
+<p>Tap each blue test and note which ones you <b>hear</b>. Then screenshot this page (log included).</p>
+
+<div id="info">loading…</div>
+
+<h2>Audio session (Safari 16.4+)</h2>
+<div class="grid" id="sessions"></div>
+
+<h2>Speech tests</h2>
+<div class="grid">
+  <button data-t="1">1 · Default voice<b>plain speak(), no voice set</b></button>
+  <button data-t="2">2 · App's voice<b>the voice the Pokédex picks</b></button>
+  <button data-t="3">3 · Voice from list<b>the one selected below</b></button>
+  <button data-t="4">4 · After silent clip<b>HTML audio, then speak</b></button>
+  <button data-t="5">5 · After cancel()<b>cancel then speak at once</b></button>
+  <button data-t="6">6 · After volume-0 prime<b>silent utterance first</b></button>
+  <button class="alt" data-t="beep">Beep<b>Web Audio sanity check</b></button>
+  <button class="alt" data-t="stop">Stop<b>cancel speech</b></button>
+</div>
+<select id="voiceSel"></select>
+
+<h2>Log</h2>
+<div id="log"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const logEl = $('#log');
+const t0 = performance.now();
+const log = (m) => { logEl.textContent = `${((performance.now() - t0) / 1000).toFixed(1)}s ${m}\n` + logEl.textContent; };
+const synth = window.speechSynthesis;
+let voices = [];
+
+function info() {
+  const s = navigator.audioSession;
+  $('#info').textContent = [
+    navigator.userAgent,
+    `speechSynthesis: ${synth ? 'yes' : 'NO'}   voices(en): ${voices.length}   all voices: ${synth ? synth.getVoices().length : 0}`,
+    `audioSession: ${s ? s.type + ' / ' + (s.state || '?') : 'not supported'}`,
+    `app voice: ${appVoice()?.name || '(default)'}`,
+    `speaking=${synth?.speaking} pending=${synth?.pending} paused=${synth?.paused}`,
+  ].join('\n');
+}
+function loadVoices() {
+  if (!synth) return;
+  voices = synth.getVoices().filter((v) => /^en([-_]|$)/i.test(v.lang)).sort((a, b) => a.name.localeCompare(b.name));
+  $('#voiceSel').innerHTML = voices.map((v, i) => `<option value="${i}">${v.name} · ${v.lang}${v.localService ? '' : ' · remote'}${v.default ? ' · default' : ''}</option>`).join('');
+  info();
+}
+const PREFERRED = ['Daniel', 'Aaron', 'Arthur', 'Alex', 'Samantha'];
+function appVoice() {
+  for (const p of PREFERRED) { const v = voices.find((x) => x.name.startsWith(p)); if (v) return v; }
+  return voices.find((v) => v.default) || voices[0] || null;
+}
+
+function say(label, { voice, text = 'Pikachu. The Mouse Pokémon.' } = {}) {
+  if (!synth) { log('no speechSynthesis'); return; }
+  const u = new SpeechSynthesisUtterance(text);
+  if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'en-US';
+  let words = 0;
+  u.onstart = () => log(`${label}: START`);
+  u.onend = () => log(`${label}: END (${words} words)`);
+  u.onerror = (e) => log(`${label}: ERROR ${e.error}`);
+  u.onboundary = () => { words++; };
+  window.__u = u; // keep a reference so it isn't garbage collected
+  synth.speak(u);
+  log(`${label}: speak() called (voice: ${voice ? voice.name : 'default'})`);
+  setTimeout(() => { log(`${label}: +1s speaking=${synth.speaking} pending=${synth.pending}`); info(); }, 1000);
+}
+
+let silentUrl = '';
+function playSilence() {
+  if (!silentUrl) {
+    const n = 800, b = new ArrayBuffer(44 + n), v = new DataView(b);
+    const str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+    str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    str(36, 'data'); v.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+    silentUrl = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+  }
+  const a = new Audio(silentUrl);
+  a.play().then(() => log('silent clip played')).catch((e) => log('silent clip failed: ' + e.name));
+}
+
+let ctx;
+function beep() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  ctx = ctx || new AC();
+  ctx.resume();
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = 880; g.gain.value = 0.08;
+  o.connect(g).connect(ctx.destination);
+  o.start(); o.stop(ctx.currentTime + 0.15);
+  log(`beep (context ${ctx.state})`);
+}
+
+const tests = {
+  1: () => say('T1 default'),
+  2: () => say('T2 app voice', { voice: appVoice() }),
+  3: () => say('T3 list voice', { voice: voices[+$('#voiceSel').value] }),
+  4: () => { playSilence(); say('T4 after clip'); },
+  5: () => { synth.cancel(); say('T5 after cancel'); },
+  6: () => {
+    const p = new SpeechSynthesisUtterance('Pokédex'); p.volume = 0; synth.speak(p);
+    log('T6 volume-0 prime spoken');
+    setTimeout(() => say('T6 after prime'), 400);
+  },
+  beep,
+  stop: () => { synth.cancel(); log('cancel()'); },
+};
+document.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => tests[b.dataset.t]()));
+
+const sessions = ['auto', 'playback', 'ambient', 'transient'];
+$('#sessions').innerHTML = navigator.audioSession
+  ? sessions.map((s) => `<button class="alt" data-s="${s}">type = ${s}</button>`).join('')
+  : '<p>navigator.audioSession not supported in this browser</p>';
+document.querySelectorAll('[data-s]').forEach((b) => b.addEventListener('click', () => {
+  try { navigator.audioSession.type = b.dataset.s; log(`audioSession.type = ${navigator.audioSession.type}`); } catch (e) { log('audioSession error: ' + e.message); }
+  document.querySelectorAll('[data-s]').forEach((x) => x.classList.toggle('on', x === b));
+  info();
+}));
+
+if (synth) { loadVoices(); synth.addEventListener?.('voiceschanged', loadVoices); }
+info();
+setInterval(info, 2000);
+</script>
+</body>
+</html>
