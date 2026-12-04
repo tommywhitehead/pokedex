@@ -1,5 +1,5 @@
 import { SPR, GENS, TYPE_COLORS, defenses, displayName, getEntry, loadIndex, clearCache, FALLBACK_MAX } from './data.js';
-import { sfx, voice } from './audio.js';
+import { sfx, voice, canPlayOgg } from './audio.js';
 
 // ---------- helpers ----------
 const $ = (s) => document.querySelector(s);
@@ -392,12 +392,11 @@ function toggleSpeak() {
   else sfx.error();
 }
 
-const canOgg = !!document.createElement('audio').canPlayType('audio/ogg; codecs="vorbis"');
 let cryAudio;
 function playCry() {
   const e = state.entry;
   if (!e?.cry) { sfx.error(); toast('NO CRY DATA'); return; }
-  if (!canOgg) { sfx.error(); toast('CRIES NEED OGG AUDIO SUPPORT'); return; }
+  if (!canPlayOgg) { sfx.error(); toast('CRIES NEED OGG AUDIO SUPPORT'); return; }
   cryAudio?.pause();
   cryAudio = new Audio(e.cry);
   cryAudio.volume = 0.5;
@@ -535,6 +534,16 @@ document.addEventListener('error', (e) => {
 }, true);
 
 // ---------- settings overlay ----------
+function soundStatus() {
+  const parts = [
+    `AUDIO ${sfx.state.toUpperCase()}`,
+    voice.supported ? `${voice.voices.length} VOICES` : 'NO SPEECH',
+    `VOICE: ${(voice.pick(settings.voice)?.name || 'DEFAULT').toUpperCase()}`,
+    `CRIES ${canPlayOgg ? 'OK' : 'UNSUPPORTED'}`,
+  ];
+  if (voice.lastError) parts.push(`LAST ERROR: ${voice.lastError.toUpperCase()}`);
+  return parts.join(' · ');
+}
 function renderSettings() {
   const tog = (k) => `<button class="tog ${settings[k] ? 'on' : ''}" data-act="toggle-set" data-key="${k}">${settings[k] ? 'ON' : 'OFF'}</button>`;
   const voiceOpts = ['<option value="">AUTO</option>', ...voice.voices.map((v) =>
@@ -546,6 +555,7 @@ function renderSettings() {
     <div class="set-row"><span>PITCH</span><input type="range" min="0.4" max="1.6" step="0.05" value="${settings.pitch}" data-range="pitch"><b>${settings.pitch.toFixed(2)}</b></div>
     <div class="set-row"><span>BEEPS</span>${tog('sfx')}</div>
     <div class="set-row"><span>TYPE TEXT</span>${tog('typewriter')}</div>
+    <div class="set-row"><span>SOUND CHECK</span><button class="wbtn" data-act="test-beep">BEEP</button><small class="diag">${esc(soundStatus())}</small></div>
     <div class="set-row"><span>DATA CACHE</span><button class="wbtn" data-act="clear-cache">CLEAR</button></div>
     <p class="credit">Data &amp; images from PokéAPI (pokeapi.co). Unofficial fan project — not affiliated with Nintendo, Game Freak or The Pokémon Company.</p>`;
 }
@@ -640,6 +650,11 @@ const actions = {
     sfx.toggle(settings[k]);
     renderSettings();
   },
+  'test-beep'() {
+    sfx.unlock();
+    sfx.ok();
+    setTimeout(renderSettings, 300);
+  },
   'test-voice'() {
     voice.speak('Pokédex voice check. All systems operational.', {
       name: settings.voice, rate: settings.rate, pitch: settings.pitch,
@@ -728,7 +743,7 @@ el.main.addEventListener('pointercancel', (e) => endSwipe(e, true));
 
 // keyboard (desktop / iPad with keyboard)
 document.addEventListener('keydown', (e) => {
-  if (e.target.matches('input, select, textarea')) {
+  if (e.target.matches?.('input, select, textarea')) {
     if (e.key === 'Escape') closeOverlays();
     return;
   }
@@ -760,6 +775,11 @@ window.addEventListener('hashchange', () => {
 
 // iOS: enable :active styles and keep the page from rubber-banding
 document.addEventListener('touchstart', () => {}, { passive: true });
+
+// iOS only (re)starts audio inside real gestures (touchend / click / key), and suspends it
+// again after a screen lock or app switch, so re-unlock on every gesture once powered on.
+const regainAudio = () => { if (state.on) sfx.unlock(); };
+['touchend', 'click', 'keydown'].forEach((t) => document.addEventListener(t, regainAudio, { capture: true, passive: true }));
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 // ---------- start ----------

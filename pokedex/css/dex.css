@@ -529,6 +529,7 @@ body.portrait .flip-tab { display: flex; }
 }
 .settings-body .wbtn { height: 40px; padding: 0 14px; font-size: 10px; flex: none; }
 .settings-body input[type=range] { flex: 1; accent-color: #7dffa0; height: 36px; }
+.diag { flex: 1; font-size: 17px; line-height: 1.05; color: var(--scr-dim); }
 .credit { font-size: 18px; color: var(--scr-dim); line-height: 1.1; margin: 12px 0 0; }
 
 /* ---------- toast + power ---------- */
