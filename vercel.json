@@ -1,0 +1,6 @@
+{
+  "trailingSlash": true,
+  "redirects": [
+    { "source": "/", "destination": "/pokedex/", "permanent": false }
+  ]
+}

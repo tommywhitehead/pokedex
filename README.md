@@ -9,10 +9,12 @@ Plain HTML/CSS/JS: no build step and no dependencies. Live data comes from [Pok�
 python3 -m http.server 8642
 ```
 
-Then open http://localhost:8642.
+Then open http://localhost:8642/pokedex/ (the root redirects there).
+
+Live at **https://tmw.cool/pokedex/** (Vercel, deployed on every push to `main`).
 
 **On an iPad:** with the iPad on the same Wi-Fi as your Mac, open `http://<your-mac's-ip>:8642`
-(find the IP with `ipconfig getifaddr en0`). Then tap Share → **Add to Home Screen** to get a
+(find the IP with `ipconfig getifaddr en0`), or just use the live URL above. Then tap Share → **Add to Home Screen** to get a
 full-screen app. Offline caching (service worker) only runs over HTTPS or on localhost, so to use it
 offline on the iPad, host the folder on any static HTTPS host (GitHub Pages, Netlify, Vercel…).
 
@@ -49,9 +51,13 @@ Keyboard: arrows, digits + Enter, Space (voice), `c` (cry), `s` (shiny), `r` (ra
 
 ## Files
 
-- `index.html`: device markup
-- `css/dex.css`: all styling; the device is laid out on a fixed stage and scaled to fit
-- `js/app.js`: UI, navigation, gestures, search, settings
-- `js/data.js`: PokéAPI client, caching, name formatting, type chart
-- `js/audio.js`: UI beeps (Web Audio) and the voice (Web Speech)
-- `sw.js`, `manifest.webmanifest`, `icons/`: installable PWA
+The app lives in `pokedex/` so it is served at `/pokedex/`. All paths inside it are relative.
+
+- `vercel.json`: redirects `/` to `/pokedex/` and adds trailing slashes
+- `index.html` (root): local-dev redirect to `pokedex/`
+- `pokedex/index.html`: device markup
+- `pokedex/css/dex.css`: all styling; the device is laid out on a fixed stage and scaled to fit
+- `pokedex/js/app.js`: UI, navigation, gestures, search, settings
+- `pokedex/js/data.js`: PokéAPI client, caching, name formatting, type chart
+- `pokedex/js/audio.js`: UI beeps (Web Audio) and the voice (Web Speech)
+- `pokedex/sw.js`, `pokedex/manifest.webmanifest`, `pokedex/icons/`: installable PWA
