@@ -394,8 +394,8 @@ function speak(immediate = false) {
   voice.speak(speechText(e), voiceOpts(immediate));
 }
 function toggleSpeak() {
-  if (voice.speaking) { voice.stop(); setTalking(false); sfx.click(); }
-  else if (state.entry) { sfx.click(); speak(true); }
+  if (voice.speaking) { voice.stop(); setTalking(false); }
+  else if (state.entry) { speak(true); }
   else sfx.error();
 }
 
@@ -686,7 +686,29 @@ function stepFlavor(dir) {
   if (wasSpeaking) speak(true);
 }
 
+// Hardware-style buttons act on touch-down, like the real device, instead of waiting for
+// iOS to deliver the click when the finger lifts. Excluded: speech/cry/power (iOS only
+// allows audio from a completed tap) and anything inside scrolling lists (so a scroll
+// never selects a row).
+const INSTANT = '.key, .wbtn, .ybtn, .pill, .tab, .mini, .flip-tab, .chip, .ds-foot button, .tog';
+const ON_LIFT_BEEP = '[data-act="speak"], [data-act="cry"]';
+const AUDIO_ON_LIFT = '[data-act="test-voice"], [data-act="test-beep"]';
+let swallowClick = false;
+
+document.addEventListener('pointerdown', (e) => {
+  swallowClick = false;
+  if (!state.on || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  if (b.matches(ON_LIFT_BEEP)) { sfx.click(); return; } // instant feedback, action on lift
+  if (!b.matches(INSTANT) || b.matches(AUDIO_ON_LIFT) || b.disabled) return;
+  // The click iOS sends on lift would land on whatever this action reveals: ignore it.
+  swallowClick = true;
+  actions[b.dataset.act]?.(b, e);
+}, true);
+
 document.addEventListener('click', (e) => {
+  if (swallowClick) { swallowClick = false; e.preventDefault(); e.stopPropagation(); return; }
   if (e.target.classList.contains('overlay')) { sfx.click(); closeOverlays(); return; }
   const b = e.target.closest('[data-act]');
   if (!b) return;

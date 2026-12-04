@@ -23,7 +23,7 @@ export const sfx = {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     usePlaybackSession();
-    if (!this.ctx || this.ctx.state === 'closed') { this.ctx = new AC(); this.primed = false; }
+    if (!this.ctx || this.ctx.state === 'closed') { this.ctx = new AC({ latencyHint: 'interactive' }); this.primed = false; }
     if (this.ctx.state !== 'running') this.ctx.resume?.().catch(() => {});
     if (!this.primed) {
       // A silent buffer started inside the gesture fully unlocks output on iOS.
