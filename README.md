@@ -11,7 +11,7 @@ python3 -m http.server 8642
 
 Then open http://localhost:8642/pokedex/ (the root redirects there).
 
-Live at **https://tmw.cool/pokedex/** (Vercel, deployed on every push to `main`).
+Live at **https://tmw.cool/pokedex/** (www.tmw.cool redirects there) (Vercel, deployed on every push to `main`).
 
 **On an iPad:** with the iPad on the same Wi-Fi as your Mac, open `http://<your-mac's-ip>:8642`
 (find the IP with `ipconfig getifaddr en0`), or just use the live URL above. Then tap Share → **Add to Home Screen** to get a
